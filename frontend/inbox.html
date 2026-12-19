@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SES inbox</title>
+<style>
+  :root {
+    --text: #1d2330; --muted: #667085; --line: #e3e6ec; --bg: #f6f7f9; --panel: #fff;
+    --accent: #2457c5; --accent-soft: #e8efff; --danger: #b42318; --unread: #2457c5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #e6e8ec; --muted: #9aa3b2; --line: #2c313a; --bg: #15181d; --panel: #1c2027;
+      --accent: #7aa2ff; --accent-soft: #243150; --danger: #ff8a80; --unread: #7aa2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg);
+         display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; padding: 0.75rem 1.25rem;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 1.1rem; margin: 0 auto 0 0; }
+  header h1 small { font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-left: 0.4rem; }
+  select, button { font: inherit; font-size: 0.9rem; }
+  select { padding: 0.3rem 0.4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
+  button { padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button:focus-visible, select:focus-visible, .item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  label.auto { font-size: 0.85rem; color: var(--muted); display: flex; align-items: center; gap: 0.3rem; }
+
+  main { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; min-height: 0; }
+  #list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); margin: 0; padding: 0; list-style: none; }
+  .item { display: grid; grid-template-columns: 0.6rem 1fr auto; gap: 0.15rem 0.5rem; padding: 0.7rem 1rem;
+          border-bottom: 1px solid var(--line); cursor: pointer; }
+  .item:hover { background: var(--bg); }
+  .item.selected { background: var(--accent-soft); }
+  .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-top: 0.4rem; }
+  .item.unread .dot { background: var(--unread); }
+  .item .to { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item.unread .to { color: var(--unread); }
+  .item .time { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+  .item .subject { grid-column: 2 / 4; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .preview { grid-column: 2 / 4; font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #reader { overflow-y: auto; padding: 1.5rem 2rem; min-width: 0; }
+  #reader h2 { font-size: 1.3rem; margin: 0 0 0.75rem; line-height: 1.3; }
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; font-size: 0.88rem; margin-bottom: 1rem; }
+  .meta dt { color: var(--muted); } .meta dd { margin: 0; overflow-wrap: anywhere; }
+  .actions { margin-bottom: 1rem; display: flex; gap: 0.5rem; }
+  iframe { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-height: 420px; }
+  pre { white-space: pre-wrap; font-family: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 0; }
+  .empty { color: var(--muted); padding: 2rem 1rem; text-align: center; line-height: 1.5; }
+  .err { color: var(--danger); }
+
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; }
+    #list { border-right: 0; border-bottom: 1px solid var(--line); }
+    #reader { padding: 1rem; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>SES inbox <small id="count"></small></h1>
+  <select id="filter" aria-label="Show emails to"><option value="">All recipients</option></select>
+  <label class="auto"><input type="checkbox" id="auto" checked> Check every 5 s</label>
+  <button id="refresh">Refresh</button>
+  <button id="clear" class="danger">Clear inbox</button>
+</header>
+<main>
+  <ul id="list" aria-label="Emails"></ul>
+  <section id="reader"><p class="empty">Select an email to read it.</p></section>
+</main>
+
+<script>
+// LocalStack keeps every email SES "sends" and returns them from /_aws/ses.
+// Served from localhost:4566 (the S3 site), this is the same origin, so no CORS issues.
+var SES_URL = location.origin === "http://localhost:4566" ? "/_aws/ses" : "http://localhost:4566/_aws/ses";
+
+var messages = [], selectedId = null;
+// Opened emails are remembered for this browser tab, so a reload keeps them marked as read
+var seen = new Set(JSON.parse(sessionStorage.getItem("seenEmails") || "[]"));
+function markSeen(id) { seen.add(id); sessionStorage.setItem("seenEmails", JSON.stringify(Array.from(seen))); }
+
+function $(id) { return document.getElementById(id); }
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function recipients(m) { return ((m.Destination || {}).ToAddresses || []).join(", ") || "(no recipient)"; }
+function bodyOf(m) { return m.Body || {}; }
+function plainText(m) {
+  var b = bodyOf(m);
+  if (b.text_part) return b.text_part;
+  if (b.html_part) { var d = document.createElement("div"); d.innerHTML = b.html_part; return d.textContent; }
+  return m.RawData || "";
+}
+function when(ts) {
+  if (!ts) return "";
+  var d = new Date(ts.endsWith("Z") || ts.includes("+") ? ts : ts + "Z"); // LocalStack timestamps are UTC
+  if (isNaN(d)) return ts;
+  var today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+               : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+async function load() {
+  try {
+    var resp = await fetch(SES_URL);
+    if (!resp.ok) throw new Error("LocalStack answered " + resp.status);
+    var data = await resp.json();
+    messages = (data.messages || []).slice().sort(function (a, b) { return String(b.Timestamp).localeCompare(String(a.Timestamp)); });
+    renderFilter(); renderList();
+  } catch (err) {
+    $("list").innerHTML = '<li class="empty err">Could not load emails from ' + escapeHtml(SES_URL) +
+      ".<br>Is LocalStack running? (" + escapeHtml(err.message) + ")</li>";
+    $("count").textContent = "";
+  }
+}
+
+function renderFilter() {
+  var current = $("filter").value;
+  var all = Array.from(new Set(messages.map(recipients))).sort();
+  $("filter").innerHTML = '<option value="">All recipients</option>' +
+    all.map(function (r) { return '<option value="' + escapeHtml(r) + '">' + escapeHtml(r) + "</option>"; }).join("");
+  if (all.indexOf(current) >= 0) $("filter").value = current;
+}
+
+function visible() {
+  var f = $("filter").value;
+  return f ? messages.filter(function (m) { return recipients(m) === f; }) : messages;
+}
+
+function renderList() {
+  var list = visible();
+  var unread = messages.filter(function (m) { return !seen.has(m.Id); }).length;
+  $("count").textContent = messages.length + (messages.length === 1 ? " email" : " emails") + (unread ? ", " + unread + " new" : "");
+  document.title = (unread ? "(" + unread + ") " : "") + "SES inbox";
+  if (!list.length) {
+    $("list").innerHTML = '<li class="empty">No emails yet.<br>Upload a schedule with new or changed shifts for an opted-in employee.</li>';
+    return;
+  }
+  $("list").innerHTML = list.map(function (m) {
+    var cls = "item" + (seen.has(m.Id) ? "" : " unread") + (m.Id === selectedId ? " selected" : "");
+    return '<li class="' + cls + '" tabindex="0" data-id="' + escapeHtml(m.Id) + '">' +
+      '<span class="dot"></span><span class="to">' + escapeHtml(recipients(m)) + '</span>' +
+      '<span class="time">' + escapeHtml(when(m.Timestamp)) + '</span>' +
+      '<span class="subject">' + escapeHtml(m.Subject || "(no subject)") + '</span>' +
+      '<span class="preview">' + escapeHtml(plainText(m).replace(/\s+/g, " ").slice(0, 120)) + "</span></li>";
+  }).join("");
+}
+
+function open(id) {
+  var m = messages.find(function (x) { return x.Id === id; });
+  if (!m) return;
+  selectedId = id; markSeen(id); renderList();
+  var b = bodyOf(m);
+  var html = '<h2>' + escapeHtml(m.Subject || "(no subject)") + "</h2>" +
+    '<dl class="meta"><dt>From</dt><dd>' + escapeHtml(m.Source) + "</dd>" +
+    "<dt>To</dt><dd>" + escapeHtml(recipients(m)) + "</dd>" +
+    "<dt>Sent</dt><dd>" + escapeHtml(when(m.Timestamp)) + "</dd>" +
+    "<dt>Message ID</dt><dd>" + escapeHtml(m.Id) + "</dd></dl>" +
+    '<div class="actions"><button id="del" class="danger">Delete</button></div>';
+  $("reader").innerHTML = html + (b.html_part ? '<iframe sandbox="" title="Email body"></iframe>' : "<pre></pre>");
+  // The email's HTML goes in a sandboxed frame: it displays, but no scripts or links can run
+  if (b.html_part) $("reader").querySelector("iframe").srcdoc =
+    '<body style="font-family:system-ui,sans-serif;color:#1d2330;margin:1rem;line-height:1.5">' + b.html_part + "</body>";
+  else $("reader").querySelector("pre").textContent = plainText(m);
+  $("del").addEventListener("click", function () { remove(id); });
+}
+
+async function remove(id) {
+  await fetch(SES_URL + "?id=" + encodeURIComponent(id), { method: "DELETE" });
+  if (selectedId === id) { selectedId = null; $("reader").innerHTML = '<p class="empty">Email deleted.</p>'; }
+  load();
+}
+
+$("list").addEventListener("click", function (e) { var li = e.target.closest(".item"); if (li) open(li.dataset.id); });
+$("list").addEventListener("keydown", function (e) {
+  var li = e.target.closest(".item"); if (!li) return;
+  if (e.key === "Enter") open(li.dataset.id);
+  if (e.key === "ArrowDown" && li.nextElementSibling) li.nextElementSibling.focus();
+  if (e.key === "ArrowUp" && li.previousElementSibling) li.previousElementSibling.focus();
+});
+$("filter").addEventListener("change", renderList);
+$("refresh").addEventListener("click", load);
+$("clear").addEventListener("click", async function () {
+  if (!confirm("Delete every email in LocalStack's SES inbox?")) return;
+  await fetch(SES_URL, { method: "DELETE" });
+  selectedId = null; $("reader").innerHTML = '<p class="empty">Inbox cleared.</p>'; load();
+});
+setInterval(function () { if ($("auto").checked) load(); }, 5000);
+load();
+</script>
+</body>
+</html>

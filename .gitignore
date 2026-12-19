@@ -1,5 +1,10 @@
+.env
 # Local .terraform directories
 .terraform/
+
+build/
+*.zip
+__pycache__/
 
 # .tfstate files
 *.tfstate

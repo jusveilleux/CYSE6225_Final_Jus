@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift change notifier</title>
+<style>
+  :root { --text: #222; --muted: #666; --line: #ddd; --accent: #2457c5; --ok: #1a7f37; --err: #c62828; --bg: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --text: #e8e8e8; --muted: #a0a0a0; --line: #3a3a3a; --accent: #6d9bff; --ok: #4cc26a; --err: #ff6b6b; --bg: #161616; }
+  }
+  body { font-family: system-ui, sans-serif; max-width: 680px; margin: 3rem auto; padding: 0 1rem; color: var(--text); background: var(--bg); }
+  h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+  .sub { color: var(--muted); margin-top: 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; display: grid; gap: 0.9rem; }
+  label { font-weight: 600; font-size: 0.9rem; }
+  input[type=text], input[type=password], select { display: block; margin-top: 0.35rem; padding: 0.4rem; width: 100%; max-width: 320px; box-sizing: border-box; }
+  input[type=file] { display: block; margin-top: 0.35rem; }
+  button { justify-self: start; padding: 0.5rem 1.2rem; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font-size: 1rem; cursor: pointer; }
+  button.link { background: none; color: var(--accent); padding: 0; font-size: 0.9rem; }
+  button:disabled { opacity: 0.6; cursor: wait; }
+  .bar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
+  .ok { color: var(--ok); } .err { color: var(--err); }
+  table { border-collapse: collapse; width: 100%; margin-top: 0.5rem; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Shift change notifier</h1>
+<p class="sub">Proof of concept running on LocalStack.</p>
+
+<!-- 1. Sign in -->
+<section id="login-view">
+  <form id="login-form" class="card">
+    <label>Username
+      <input type="text" name="username" autocomplete="username" required>
+    </label>
+    <label>Password
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit">Sign in</button>
+    <div id="login-msg"></div>
+  </form>
+</section>
+
+<!-- 2. Admin: uploads -->
+<section id="admin-view" hidden>
+  <div class="bar"><strong>Signed in as <span class="who"></span> (admin)</strong><button class="link signout">Sign out</button></div>
+  <form id="upload-form" class="card">
+    <label>Upload type
+      <select name="kind">
+        <option value="employees">Employees (roster)</option>
+        <option value="schedules">Schedules</option>
+      </select>
+    </label>
+    <label>Workbook
+      <input type="file" name="file" accept=".xlsx" required>
+    </label>
+    <button type="submit">Upload</button>
+  </form>
+  <div id="upload-result"></div>
+</section>
+
+<!-- 3. Employee: own schedule + notifications -->
+<section id="employee-view" hidden>
+  <div class="bar"><strong>Signed in as <span class="who"></span></strong><button class="link signout">Sign out</button></div>
+  <div class="card">
+    <label><input type="checkbox" id="notify-box"> Email me when my shifts are added or changed</label>
+    <div id="notify-msg"></div>
+  </div>
+  <h2 style="font-size:1.1rem">Upcoming shifts</h2>
+  <div id="schedule"></div>
+</section>
+
+<script>
+// Filled in by Terraform when it uploads this page
+const API_BASE_URL = "${api_base_url}";
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+function $(id) { return document.getElementById(id); }
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+// ---------- token handling ----------
+// The token is "payload.signature". The payload is readable JSON; only the
+// Lambdas can check the signature, so this decoding is for display only.
+function readClaims(token) {
+  try {
+    let p = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+    while (p.length % 4) p += "=";
+    return JSON.parse(atob(p));
+  } catch (e) { return null; }
+}
+function getToken() { return sessionStorage.getItem("token"); }
+
+async function api(path, options) {
+  options = options || {};
+  options.headers = Object.assign({ "Authorization": "Bearer " + getToken() }, options.headers || {});
+  const resp = await fetch(API_BASE_URL + path, options);
+  let data = {};
+  try { data = await resp.json(); } catch (e) { /* empty or non-JSON body */ }
+  if (resp.status === 401) { signOut("Your session ended. Please sign in again."); throw new Error("signed out"); }
+  return { ok: resp.ok, status: resp.status, data: data };
+}
+
+function signOut(message) {
+  sessionStorage.removeItem("token");
+  show("login-view");
+  $("login-msg").innerHTML = message ? '<p class="err">' + escapeHtml(message) + "</p>" : "";
+}
+
+function show(id) {
+  ["login-view", "admin-view", "employee-view"].forEach(function (v) { $(v).hidden = (v !== id); });
+}
+
+// Pick the view from the token's groups. Hiding a view is NOT security:
+// the Lambdas refuse requests from the wrong group no matter what the page shows.
+function route() {
+  const token = getToken();
+  const claims = token ? readClaims(token) : null;
+  if (!claims || claims.exp * 1000 < Date.now()) { signOut(); return; }
+  document.querySelectorAll(".who").forEach(function (el) { el.textContent = claims.sub; });
+  if ((claims.groups || []).indexOf("admins") >= 0) { show("admin-view"); }
+  else { show("employee-view"); loadSchedule(); }
+}
+
+// ---------- sign in ----------
+$("login-form").addEventListener("submit", async function (e) {
+  e.preventDefault();
+  const form = e.target, button = form.querySelector("button");
+  button.disabled = true;
+  $("login-msg").textContent = "Signing in...";
+  try {
+    const resp = await fetch(API_BASE_URL + "/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: form.username.value.trim(), password: form.password.value })
+    });
+    const data = await resp.json();
+    if (!resp.ok) { $("login-msg").innerHTML = '<p class="err">' + escapeHtml(data.error || resp.statusText) + "</p>"; return; }
+    sessionStorage.setItem("token", data.token);
+    form.reset();
+    $("login-msg").textContent = "";
+    route();
+  } catch (err) {
+    $("login-msg").innerHTML = '<p class="err">Could not reach the API: ' + escapeHtml(err) + "</p>";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelectorAll(".signout").forEach(function (b) {
+  b.addEventListener("click", function () { signOut(); });
+});
+
+// ---------- admin: upload ----------
+$("upload-form").addEventListener("submit", async function (e) {
+  e.preventDefault();
+  const form = e.target, button = form.querySelector("button");
+  const file = form.file.files[0], kind = form.kind.value;
+  if (!file || !file.name.toLowerCase().endsWith(".xlsx")) {
+    $("upload-result").innerHTML = '<p class="err">Choose an .xlsx file.</p>'; return;
+  }
+  button.disabled = true;
+  $("upload-result").textContent = "Uploading...";
+  try {
+    const r = await api("/" + kind, { method: "POST", headers: { "Content-Type": XLSX_TYPE }, body: file });
+    if (!r.ok) { $("upload-result").innerHTML = '<p class="err">Error ' + r.status + ": " + escapeHtml(r.data.error || "") + "</p>"; return; }
+    $("upload-result").innerHTML = kind === "employees" ? rosterHtml(r.data) : scheduleHtml(r.data);
+  } catch (err) {
+    if (err.message !== "signed out") $("upload-result").innerHTML = '<p class="err">Could not reach the API: ' + escapeHtml(err) + "</p>";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function rosterHtml(d) {
+  let html = '<p class="ok">Saved ' + escapeHtml(d.upserted || 0) + " employees.</p>";
+  html += "<table><tr><th>ID</th><th>Name</th><th>Email</th></tr>";
+  (d.employees || []).forEach(function (emp) {
+    html += "<tr><td>" + escapeHtml(emp.employee_id) + "</td><td>" + escapeHtml(emp.name) +
+            "</td><td>" + escapeHtml(emp.email || "") + "</td></tr>";
+  });
+  return html + "</table>";
+}
+
+function scheduleHtml(d) {
+  let html = '<p class="ok">Schedule saved.</p><table>' +
+    "<tr><td>New shifts</td><td>" + escapeHtml(d.new) + "</td></tr>" +
+    "<tr><td>Changed shifts</td><td>" + escapeHtml(d.changed) + "</td></tr>" +
+    "<tr><td>Unchanged</td><td>" + escapeHtml(d.unchanged) + "</td></tr>" +
+    "<tr><td>Emailed</td><td>" + escapeHtml((d.emailed || []).join(", ") || "nobody") + "</td></tr></table>";
+  if ((d.unknown_employees || []).length) html += '<p class="err">Not on the roster: ' + escapeHtml(d.unknown_employees.join(", ")) + "</p>";
+  if ((d.problems || []).length) html += '<p class="err">Skipped cells:</p><ul>' + d.problems.map(function (p) { return "<li>" + escapeHtml(p) + "</li>"; }).join("") + "</ul>";
+  return html;
+}
+
+// ---------- employee: schedule + notifications ----------
+async function loadSchedule() {
+  $("schedule").textContent = "Loading...";
+  try {
+    const r = await api("/me/schedule", { method: "GET" });
+    if (!r.ok) { $("schedule").innerHTML = '<p class="err">' + escapeHtml(r.data.error || ("Error " + r.status)) + "</p>"; return; }
+    $("notify-box").checked = !!r.data.notify_opt_in;
+    document.querySelectorAll(".who").forEach(function (el) { el.textContent = r.data.name + " (" + r.data.employee_id + ")"; });
+    const shifts = r.data.shifts || [];
+    if (!shifts.length) { $("schedule").innerHTML = "<p>No upcoming shifts posted.</p>"; return; }
+    let html = "<table><tr><th>Day</th><th>Shift</th></tr>";
+    shifts.forEach(function (s) { html += "<tr><td>" + escapeHtml(s.day) + "</td><td>" + escapeHtml(s.shift) + "</td></tr>"; });
+    $("schedule").innerHTML = html + "</table>";
+  } catch (err) {
+    if (err.message !== "signed out") $("schedule").innerHTML = '<p class="err">Could not reach the API: ' + escapeHtml(err) + "</p>";
+  }
+}
+
+$("notify-box").addEventListener("change", async function (e) {
+  const box = e.target, wanted = box.checked;
+  box.disabled = true;
+  $("notify-msg").textContent = "Saving...";
+  try {
+    const r = await api("/me/notifications", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notify_opt_in: wanted })
+    });
+    if (!r.ok) { box.checked = !wanted; $("notify-msg").innerHTML = '<p class="err">' + escapeHtml(r.data.error || "Could not save") + "</p>"; return; }
+    $("notify-msg").innerHTML = '<p class="ok">' + (wanted ? "Notifications on." : "Notifications off.") + "</p>";
+  } catch (err) {
+    box.checked = !wanted;
+    if (err.message !== "signed out") $("notify-msg").innerHTML = '<p class="err">Could not reach the API: ' + escapeHtml(err) + "</p>";
+  } finally {
+    box.disabled = false;
+  }
+});
+
+route();
+</script>
+</body>
+</html>

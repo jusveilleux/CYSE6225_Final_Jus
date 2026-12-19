@@ -1,0 +1,14 @@
+# CYSE6225_final
+
+This README will detail how to run 
+
+
+First we will go over the prerequisites for what's needed to run this code/infrastructure
+1. Docker Desktop open and running (to run the docker containers)
+2. Terraform downloaded
+3. A LocalStack account 
+4. A LocalStack authentication token from the account. This will be placed in a local newly created .env file. Here's an example: LOCALSTACK_AUTH_TOKEN=TheTokenCode
+5. Python installed in the system 
+6. A command line
+
+
