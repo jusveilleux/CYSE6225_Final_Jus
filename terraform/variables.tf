@@ -28,7 +28,7 @@ variable "sender_email" {
   default = "scheduler@example.com"
 }
 
-# ---- sign-in ----
+#login stuff
 
 variable "admin_password" {
   type      = string
@@ -40,7 +40,7 @@ variable "employee_password" {
   sensitive = true
 }
 
-# Each ID becomes a login. Keep this in step with the roster sheet.
+# Each ID becomes a login
 variable "employee_ids" {
   type    = list(string)
   default = ["emp1", "emp2", "emp3", "emp4", "emp5"]
@@ -51,7 +51,7 @@ variable "token_minutes" {
   default = 60
 }
 
-# ---- website ----
+
 
 variable "site_bucket" {
   type    = string

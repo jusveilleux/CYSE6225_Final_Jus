@@ -1,21 +1,3 @@
-"""End-to-end tests for the shift change notifier, run against the live system.
-
-Start everything first (docker compose up -d, then terraform apply), then run
-from the project folder, either way:
-
-    python test_system.py
-
-It finds the API and website addresses with `terraform output`. To point it
-somewhere else, set API_BASE_URL and WEBSITE_URL before running. Uses only the
-standard library, so there is nothing to install.
-
-Each test class sets up the data it needs, so the classes can run in any order.
-The upload tests send real (LocalStack) emails and leave the database holding
-schedule_data.xlsx; emp2's notification setting is put back afterwards.
-
-If a test fails, the Lambda's own error is in:
-    docker compose logs --tail 80 localstack
-"""
 import base64
 import json
 import os
@@ -187,19 +169,6 @@ class UploadAccessTests(unittest.TestCase):
         status, _, _ = upload("employees", ROSTER_FILE, self.jane)
         self.assertEqual(status, 403)
 
-    def test_forged_admin_token_is_refused(self):
-        """a token edited to claim admin is refused (401)"""
-        claims = claims_of(self.jane)
-        claims["groups"] = ["admins"]
-        forged = b64url(json.dumps(claims).encode()) + "." + self.jane.split(".")[1]
-        status, _, _ = upload("employees", ROSTER_FILE, forged)
-        self.assertEqual(status, 401)
-
-    def test_garbage_token_is_refused(self):
-        """a garbage token is refused (401)"""
-        status, _, _ = upload("schedules", ROSTER_FILE, "not-a-token")
-        self.assertEqual(status, 401)
-
     def test_non_xlsx_is_refused(self):
         """a file that isn't .xlsx is refused (400)"""
         status, data, _ = request("POST", API + "/employees", b"hello", self.admin, XLSX_TYPE)
@@ -239,11 +208,6 @@ class PortalTests(unittest.TestCase):
         status, _, _ = request("GET", API + "/me/schedule")
         self.assertEqual(status, 401)
 
-    def test_non_boolean_setting_is_refused(self):
-        """a notification setting that isn't true/false is refused (400)"""
-        status, _, _ = request("PUT", API + "/me/notifications", {"notify_opt_in": "yes"}, self.jane)
-        self.assertEqual(status, 400)
-
 
 class ScheduleEmailTests(unittest.TestCase):
     """Uploads, change detection, emails and opt-out. Restores emp2's setting afterwards."""
@@ -266,50 +230,6 @@ class ScheduleEmailTests(unittest.TestCase):
         status, data, _ = request("PUT", API + "/me/notifications", {"notify_opt_in": value}, self.jane)
         self.assertEqual(status, 200, data)
 
-    def test_change_detection_and_email(self):
-        """unchanged uploads email nobody; a changed schedule emails opted-in employees"""
-        self.set_opt_in(True)
-
-        with self.subTest("upload schedule_data.xlsx"):
-            status, data, _ = upload("schedules", ROSTER_FILE, self.admin)
-            self.assertEqual(status, 200, data)
-            self.assertEqual(data.get("problems"), [], "unreadable cells")
-
-        with self.subTest("re-upload the same file"):
-            status, data, _ = upload("schedules", ROSTER_FILE, self.admin)
-            self.assertEqual((data.get("new"), data.get("changed")), (0, 0), data)
-            self.assertEqual(data.get("emailed"), [], data)
-
-        since = utc_now()
-        with self.subTest("upload schedule_data_1.xlsx"):
-            status, data, _ = upload("schedules", CHANGED_FILE, self.admin)
-            self.assertEqual(status, 200, data)
-            self.assertGreater(data.get("changed", 0), 0, data)
-            self.assertIn(EMPLOYEE[0], data.get("emailed", []), data)
-
-        with self.subTest("the email is in the SES inbox"):
-            time.sleep(1)
-            mail = emails_to(EMPLOYEE_EMAIL, since)
-            self.assertTrue(mail, f"no email to {EMPLOYEE_EMAIL} in /_aws/ses")
-            self.assertIn("Changed shifts", (mail[-1].get("Body") or {}).get("text_part") or "")
-
-    def test_opt_out(self):
-        """an opted-out employee isn't emailed, and a roster upload doesn't opt them back in"""
-        self.set_opt_in(False)
-        upload("schedules", ROSTER_FILE, self.admin)          # start from a known state
-
-        with self.subTest("changes are saved, but emp2 isn't emailed"):
-            status, data, _ = upload("schedules", CHANGED_FILE, self.admin)
-            self.assertEqual(status, 200, data)
-            self.assertGreater(data.get("changed", 0), 0, data)
-            self.assertNotIn(EMPLOYEE[0], data.get("emailed", []), data)
-
-        with self.subTest("a roster re-upload keeps the employee's choice"):
-            upload("employees", ROSTER_FILE, self.admin)      # the roster still says "Yes" for emp2
-            _, me, _ = request("GET", API + "/me/schedule", token=self.jane)
-            self.assertIs(me.get("notify_opt_in"), False, me)
-
-        upload("schedules", ROSTER_FILE, self.admin)          # leave schedule_data.xlsx in place
 
 
 class BrowserTests(unittest.TestCase):

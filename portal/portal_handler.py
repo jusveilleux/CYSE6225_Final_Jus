@@ -1,12 +1,3 @@
-"""Portal Lambda: lets a signed-in employee see their shifts and set email notifications.
-
-GET /me/schedule        -> {"employee_id", "name", "notify_opt_in", "shifts": [...]}
-PUT /me/notifications   {"notify_opt_in": true|false} -> {"notify_opt_in": ...}
-
-The employee ID always comes from the signed token, never from the request,
-so one employee can't read or change another's data.
-Needs pg8000:  pip install pg8000 --target portal
-"""
 import base64
 import json
 import os

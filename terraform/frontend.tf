@@ -44,8 +44,7 @@ resource "aws_s3_object" "index" {
   })
 }
 
-# The SES inbox viewer: shows the emails LocalStack's SES has "sent".
-# Served from the same address as LocalStack, so it can read /_aws/ses directly.
+
 resource "aws_s3_object" "inbox" {
   bucket       = aws_s3_bucket.site.id
   key          = "inbox.html"

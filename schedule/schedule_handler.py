@@ -12,21 +12,17 @@ import pg8000.native
 
 ZIP_SIGNATURE = b"PK\x03\x04"
 
-# Layout of the workbook (change these if you reformat it).
-# Every sheet except the roster sheet is one week:
-#   row 1      = header: "Name", seven dates like "7-Dec-26", "Employee_id"
-#   rows 2+    = one employee per row
-ROSTER_SHEET = "emailer_list"   # read by the Employees Lambda, skipped here
+
+ROSTER_SHEET = "emailer_list"  
 HEADER_ROW = 1
 FIRST_DAY_COL = 3   # column C = first day of the week
 LAST_DAY_COL = 9    # column I = last day of the week
-ID_COL = 10         # column J = Employee_id (e.g. emp2)
+ID_COL = 10         # column J = Employee_id 
 HEADER_DATE_FORMATS = ("%d-%b-%y", "%d-%b-%Y", "%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d")
 
-# Past shifts are still saved, but left out of emails.
+# Past shifts are still saved but left out of emails
 SKIP_PAST_SHIFTS = True
 
-# Cell text (uppercased, without spaces, dashes, slashes or underscores) -> status
 STATUS_ALIASES = {"OFF": "OFF", "ONCALL": "ON_CALL", "NA": "NA"}
 STATUS_LABELS = {"OFF": "OFF", "ON_CALL": "On-Call", "NA": "N/A"}
 TIME_FORMATS = ("%H:%M", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p")

@@ -6,7 +6,6 @@ services:
     environment:
       - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN}
       - LAMBDA_DOCKER_NETWORK=excel-notifier-net
-      # browser pages allowed to call LocalStack: the SES inbox page and the S3 website
       - EXTRA_CORS_ALLOWED_ORIGINS=http://localhost:8080,http://shift-notifier-site.s3-website.localhost.localstack.cloud:4566
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"

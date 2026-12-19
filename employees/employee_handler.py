@@ -10,10 +10,9 @@ import pg8000.native
 
 ZIP_SIGNATURE = b"PK\x03\x04"
 
-# Fixed layout of the current workbook (change these when you reformat it)
 ROSTER_SHEET = "emailer_list"
-ROSTER_FIRST_ROW = 2   # row 1 is the header
-ROSTER_LAST_ROW = 6    # 5 employees
+ROSTER_FIRST_ROW = 2   
+ROSTER_LAST_ROW = 6    
 ROSTER_FIRST_COL = 2   # column B = Name
 ROSTER_LAST_COL = 5    # column E = Employee_id
 
@@ -23,7 +22,7 @@ def respond(status, payload):
         "statusCode": status,
         "headers": {
             "Content-Type": "application/json",
-            "Access-Control-Allow-Origin": "*",   # the S3 page calls this from the browser
+            "Access-Control-Allow-Origin": "*",  
         },
         "body": json.dumps(payload, default=str),
     }
@@ -62,7 +61,7 @@ def read_roster(file_bytes):
     return employees
 
 
-# ---------- sign-in tokens (verified with KMS) ----------
+# KMS information I had Claude help me with
 
 kms = boto3.client("kms")
 TOKEN_ALG = "RSASSA_PKCS1_V1_5_SHA_256"

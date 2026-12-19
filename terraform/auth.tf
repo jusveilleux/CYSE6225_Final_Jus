@@ -1,6 +1,4 @@
-# Sign-in without Cognito (Cognito isn't on LocalStack's Hobby plan):
-#   Secrets Manager holds the users (salted password hashes + groups)
-#   KMS holds the key that signs and verifies login tokens
+#I would have used this for Cognito but it isn't apart of the hobby plan so I used Claude to help me make a work around
 
 locals {
   usernames = toset(concat(["admin"], var.employee_ids)) # no secrets here, so for_each accepts it

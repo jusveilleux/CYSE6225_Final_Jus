@@ -1,11 +1,4 @@
-"""Login Lambda: checks a username and password, and returns a token signed by KMS.
 
-POST /login  {"username": "...", "password": "..."}
-  200 {"token": "...", "username": "...", "groups": [...], "expires_in": 3600}
-  401 {"error": "Incorrect username or password"}
-
-Uses only boto3 and the standard library, so nothing needs to be pip-installed here.
-"""
 import base64
 import hashlib
 import hmac
@@ -32,8 +25,6 @@ def respond(status, payload):
 
 
 def get_body_text(event):
-    # The API treats every body as binary (binary_media_types = ["*/*"]),
-    # so JSON can arrive base64-encoded too.
     body = event.get("body") or ""
     if event.get("isBase64Encoded"):
         return base64.b64decode(body).decode("utf-8")
@@ -81,7 +72,6 @@ def lambda_handler(event, context):
 
     user = check_password(load_users(), username, password)
     if not user:
-        # Same message for an unknown user and a wrong password
         return respond(401, {"error": "Incorrect username or password"})
 
     minutes = int(os.environ.get("TOKEN_MINUTES", "60"))

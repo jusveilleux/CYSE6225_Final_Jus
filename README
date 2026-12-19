@@ -1,6 +1,6 @@
 # CYSE6225_final
 
-This README will detail how to run 
+This README will detail how to run the electronic schedule automatic notifier. 
 
 
 First we will go over the prerequisites for what's needed to run this code/infrastructure
@@ -11,4 +11,86 @@ First we will go over the prerequisites for what's needed to run this code/infra
 5. Python installed in the system 
 6. A command line
 
+
+To Set up the .env file go to the project's local root and fill it out like so 
+
+LOCALSTACK_AUTH_TOKEN="Your Local Stack Token"
+POSTGRES_USER="whatever name you want"
+POSTGRES_PASSWORD="whatever password you want"
+POSTGRES_DB=records
+
+Next you will set up a terraform.tfvars in the terraform folder. This is where some key information will be stored. 
+
+db_user           = "same as POSTGRES_USER"
+db_password       = "same as POSTGRES_PASSWORD"
+admin_password    = "adminpass"
+employee_password = "empass"
+
+the db_user & db_password should match what you have in the .env file. I didn't get around to creating a method to automatically sync them. The admin & employee passwords can be whatever you choose but I added that for simplicity.
+
+All of the correct python libraries needed to run the program should be provided and downloaded but just in case here is a command that can be ran in a CMD ran in the project root to redownload the required files: 
+
+python -m pip install openpyxl pg8000 --target employees
+python -m pip install openpyxl pg8000 --target schedule
+python -m pip install pg8000 --target portal
+
+There is one exception that I recommend to download to the entire computer which is boto3. This is integral to the Python AWS connection. 
+
+python -m pip install boto3
+
+I will note in prior assignments we had shellscripts to run this set up automatically however I didn't get there for this one. 
+
+Now that we have the requirements set the application can be ran. First ensure "that Docker desktop is open and running. In a command line opened from the project root use the command: "docker compose up -d". This will create the container in addition to all of the images needed. 
+
+The next few commands are "cd terraform" to get into the correct folder. "terraform init" will initialize terraform to allow it to run. "terraform apply" will apply all of the unique terraform files to run as infrastructure. All together the commands should look like:
+
+cd terraform
+terraform init
+terraform apply
+
+The output should look something like this: 
+api_base_url = "http://localhost:4566/restapis/vrkefun2xp/dev/_user_request_"
+inbox_url = "http://localhost:4566/shift-notifier-site/inbox.html"
+website_endpoint_url = "http://shift-notifier-site.s3-website.localhost.localstack.cloud:4566/"
+website_url = "http://localhost:4566/shift-notifier-site/index.html"
+
+The two important urls to be aware of are inbox_url & website_url. Website_url will allow you to log into the schedule & employee uploading hub where admins are able to provide a changed/new schedules & upload specific employee records. Employees are able to view their schedules in addition to opt-in to the email service. 
+
+In a browser in the search bar copy paste the website_url (in this case: http://localhost:4566/shift-notifier-site/index.html). In the website you will be prompted by a username and password login page. To upload schedules and employee records use "admin" in the username and whatever you selected for admin_password which in the case of my example is "adminpass". 
+
+I have provided two .xlsx files that will be used for the rest of this README. There is a drop box where you can select either employees or schedules. These will ensure that when a schedule.xlsx file is uploaded only desired information is saved. So in the case where you want to update employee records but don't want to upload an in-progress schedule select employees and the other data will be ignored. 
+Change the upload type to schedules and it will ignore the employee records table ensuring that only the new schedule data is uploaded. 
+
+Signing out as the admin will allow us to see what happens when an employee logs into the system. The log in will be whichever employee you want with the employee_id as the username (emp1, emp2, etc.) and whatever you used for employee_password as the password my example used "empass". While this isn't super secure it will do for the example. 
+
+Employees that log in will be provided a box where they can check or uncheck themselves as opting in to the email notifications. Underneathe that will be their upcoming schedules ensuring the data is available at any time.
+
+
+That is it for the schedule & employee upload web page. Next we have the inbox_url which will show a mock-up of what the SES email would do. In inbox_url (in this case: http://localhost:4566/shift-notifier-site/inbox.html)
+
+This simply is an inbox that shows every single email that would be posted by a schedule change for those who are opted-in.
+
+There is a test.py which can be can be ran in the CMD after all the docker-compose and terraform set up is completed. To run it simply use the command "python test.py"
+
+
+References:
+https://docs.aws.amazon.com/lambda/latest/dg/python-handler.html
+https://docs.python.org/3/library/base64.html
+https://learn.microsoft.com/en-us/sql/relational-databases/import-export/import-data-from-excel-to-sql?view=sql-server-ver17
+https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_permission
+https://dev.to/ashraf-minhaj/run-aws-lambda-locally-with-localstack-3mog
+https://docs.aws.amazon.com/toolkit-for-vscode/latest/userguide/lambda-localstack.html
+https://docs.localstack.cloud/aws/services/lambda/
+https://qxf2.com/blog/testing-aws-lambda-locally-using-localstack-and-pytest/
+https://www.geeksforgeeks.org/python/introduction-to-python-openpyxl/
+https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html
+https://docs.localstack.cloud/aws/services/ses/
+https://docs.localstack.cloud/aws/tutorials/s3-static-website-terraform/
+https://builder.aws.com/content/3KlFE2Jk83hQNZ1xni3QDLzQANb/deploy-your-website-on-aws-a-beginners-guide-to-amazon-s3-and-cloudfront
+https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ses_template
+https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function
+https://docs.localstack.cloud/aws/services/cognito-idp/
+https://builder.aws.com/content/3MP6YuSdMDZoMmXSy2mh68LD70L/what-is-boto3-how-python-talks-to-aws
+
+Claude was used more towards the tail-end of the assignment. I was developing Cognito infrastructure however I found out while I was creating it that Localstack doesn't provide it as a part of the hobby plan. Because of this and time running out I used Claude to help me develop a work around using Lambda and KMS. Additionally it helped me set up the environment I needed for test.py and I would ask it questions whenever I got lost during the development process.
 

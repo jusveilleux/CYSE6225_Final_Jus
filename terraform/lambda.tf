@@ -1,4 +1,4 @@
-# ---------- packages: each folder is zipped on its own ----------
+
 
 locals {
   zip_excludes = ["**/__pycache__/**", "test_local.py", "*.xlsx"]
@@ -49,8 +49,7 @@ data "archive_file" "portal" {
   excludes    = local.zip_excludes
 }
 
-# ---------- roles: least privilege per job ----------
-# LocalStack Hobby doesn't enforce IAM, but these are what AWS would need.
+
 
 resource "aws_iam_role" "lambda_role" { # upload Lambdas (employees + schedule)
   name               = "upload-lambda-role"
@@ -99,7 +98,7 @@ resource "aws_iam_role_policy" "portal" {
   })
 }
 
-# ---------- functions ----------
+# functions
 
 resource "aws_lambda_function" "employees" {
   function_name    = "employees-ingest"
@@ -131,7 +130,7 @@ resource "aws_lambda_function" "schedule" {
   environment {
     variables = merge(local.db_env, {
       TOKEN_KEY_ID = aws_kms_key.tokens.arn
-      SENDER_EMAIL = aws_ses_email_identity.sender.email
+      SENDER_EMAIL = var.sender_email
     })
   }
 }

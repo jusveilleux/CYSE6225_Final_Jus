@@ -1,0 +1,5 @@
+# Copy these lines into terraform.tfvars (which Git ignores) and fill them in
+db_user           = "same as POSTGRES_USER in .env"
+db_password       = "same as POSTGRES_PASSWORD in .env"
+admin_password    = "adminpass"
+employee_password = "empass"
